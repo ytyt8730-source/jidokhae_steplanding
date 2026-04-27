@@ -1,219 +1,153 @@
 # CLAUDE.md
 
-> **버전**: 1.0
-> **마지막 업데이트**: 2026-01-18
-> **용도**: Claude Code가 이 프로젝트 작업 시 참조하는 가이드
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 ---
 
 ## Project Overview
 
-**지독해 2026 스텝 모집 랜딩페이지** - 경주/포항 독서모임 "지독해"의 운영진 모집을 위한 프리미엄 랜딩페이지.
+**지독해 2026 스텝 모집 랜딩페이지** — 경주/포항 독서모임 "지독해"의 운영진 모집을 위한 단일 페이지 랜딩.
 
-**Brand Tone:** "Premium Dark & Glowing" - 따뜻한 캠프파이어가 밤하늘 별빛 속에 빛나는 분위기. Aceternity UI 스타일.
-
-**Target:** 기존 멤버 (모바일 우선 360px)
+- **Brand Tone:** "Premium Dark & Glowing" (캠프파이어 + 밤하늘 별빛, Aceternity UI 풍)
+- **Target:** 기존 멤버, **모바일 우선 (360px)**
+- **UI 텍스트:** 한국어. **코드/주석:** 영어.
 
 ---
 
 ## Commands
 
 ```bash
-npm run dev      # 개발 서버 (localhost:5173)
-npm run build    # 프로덕션 빌드
-npm run preview  # 빌드 프리뷰
+npm run dev      # Dev server (http://localhost:5173)
+npm run build    # Production build → dist/
+npm run preview  # Preview the production build
+npm run lint     # ESLint (flat config, see eslint.config.js)
 ```
+
+테스트 스위트는 없음. 작업 완료 시 최소한 `npm run build`가 통과해야 함.
+
+---
+
+## Architecture
+
+단일 페이지 React 앱. `App.jsx`가 모든 섹션을 위에서 아래로 정적으로 조립 (라우터 없음, 상태 관리 라이브러리 없음).
+
+### 섹션 순서 (`src/App.jsx`)
+
+```
+Hero → VibeCheck → OurStory → RecruitmentRoles
+  → LeadersLetter → Benefits → FAQ → Epilogue → StickyBottomBar
+```
+
+순서 변경 시 `App.jsx` 수정. `StickyBottomBar`는 페이지 위에 떠 있으므로 `App` 루트 div에는 `pb-24`로 여백 확보.
+
+### 디렉토리 (`src/`)
+
+```
+src/
+├── App.jsx, main.jsx, index.css
+├── components/             # 페이지 섹션 (Hero, FAQ, Epilogue 등)
+│   └── ui/                 # 재사용 가능한 Aceternity 스타일 프리미티브
+│                           # (SparklesCore, TextGenerateEffect, MovingBorder,
+│                           #  WobbleCard, InfiniteMovingCards, Accordion,
+│                           #  BentoGrid, CardHoverEffect)
+├── lib/
+│   ├── utils.js            # cn() — clsx + tailwind-merge
+│   ├── constants.js        # TARGET_DATE, GOOGLE_FORM_URL, CONTACT_PHONE
+│   └── animations.js       # 공유 Framer Motion variants + inViewOptions
+└── assets/
+```
+
+### 단일 진실의 원천 (Single Sources of Truth)
+
+새 카운트다운/신청 링크/연락처를 추가하지 말 것 — `src/lib/constants.js`에서 import:
+
+```js
+import { TARGET_DATE, GOOGLE_FORM_URL, CONTACT_PHONE } from '@/lib/constants'
+// 현재 값:
+//   TARGET_DATE     = 2026-01-25 23:59:59 KST 모집 마감 (timestamp)
+//   GOOGLE_FORM_URL = 신청 폼 (CTA 링크)
+//   CONTACT_PHONE   = 010-8470-8730
+```
+
+(주의: 절대 import는 alias 없이 상대 경로를 사용 중 — `'../lib/constants'`. 별도 alias 설정 없음.)
+
+### 애니메이션은 `lib/animations.js`에서
+
+`fadeInUp`, `fadeIn`, `scaleUp`, `staggerContainer`/`staggerItem`, `hoverScale`, `hoverGlow`, `springTransition`, `inViewOptions`, `getStaggerDelay(index)`가 export 됨. **새 컴포넌트에서 같은 패턴을 다시 작성하지 말 것** — 이미 정의된 variant를 import.
+
+대표 패턴:
+
+```jsx
+const ref = useRef(null)
+const isInView = useInView(ref, inViewOptions)   // { once: true, margin: '-100px' }
+
+<motion.div ref={ref} {...fadeInUp} animate={isInView ? fadeInUp.animate : fadeInUp.initial}>
+```
+
+---
+
+## Styling System (Tailwind v4)
+
+`@tailwindcss/vite` 플러그인 사용. **별도 `tailwind.config.js` 없음** — 모든 테마 토큰은 `src/index.css`의 `@theme` 블록에 정의 (Tailwind v4 CSS-first config).
+
+토큰을 추가/수정하려면 `tailwind.config.js`를 찾지 말고 **`src/index.css` 의 `@theme {}`** 을 편집.
+
+### Color Tokens (`src/index.css`)
+
+```css
+/* 배경 */            --color-dark, --color-dark-card, --color-dark-elevated, --color-dark-border
+/* 액센트 (Neon) */   --color-neon (#FF6B00), --color-neon-light (#FF8533), --color-neon-glow
+/* 텍스트 */          --color-text-primary, --color-text-secondary (#a1a1aa), --color-text-muted (#71717a)
+/* 상태 */            --color-success, --color-warning
+/* 폰트 */            --font-family-sans (Pretendard Variable), --font-family-serif (Noto Serif KR)
+```
+
+폰트는 `index.html`에서 CDN으로 로딩 (Pretendard via jsDelivr, Noto Serif KR via Google Fonts).
+
+### 커스텀 유틸 클래스 (`@layer utilities`)
+
+Tailwind 표준에 더해 `index.css`에서 다음을 정의 — 손으로 box-shadow를 다시 만들지 말고 사용:
+
+| 클래스 | 용도 |
+|---|---|
+| `glow-neon`, `glow-neon-sm` | 네온 박스 섀도우 |
+| `text-glow`, `text-glow-sm` | 네온 텍스트 섀도우 |
+| `gradient-text` | 오렌지 그라디언트 텍스트 (배경 클립) |
+| `glass-dark` | 다크모드 글래스모피즘 (blur + 투명) |
+| `animate-float`, `animate-pulse-glow`, `animate-shimmer` | 키프레임 애니메이션 |
+| `safe-bottom` | iOS safe-area 바텀 패딩 (StickyBottomBar용) |
+| `scrollbar-hide` | 스크롤바 숨김 |
+| `text-balance` | `text-wrap: balance` |
+
+### 타이포그래피 / 스페이싱 컨벤션
+
+- 히어로 제목: `text-4xl sm:text-5xl md:text-6xl font-bold`
+- 섹션 제목: `text-3xl sm:text-4xl font-bold`
+- 본문: `text-base text-text-secondary`
+- 캡션: `text-sm text-text-muted`
+- 섹션 간 수직 여백은 일관되게 `py-24 sm:py-32`
+
+---
+
+## Conventions
+
+- **모바일 우선** — 360px에서 깨지지 않도록 작업 후 확인.
+- 인라인 `style=` 금지. Tailwind 클래스 또는 `cn()` 으로 조합.
+- 클래스 병합은 항상 `cn()` (clsx + tailwind-merge) 사용.
+- 컴포넌트 파일은 PascalCase (`RecruitmentRoles.jsx`), 유틸은 camelCase (`utils.js`).
+- ESLint 규칙: `no-unused-vars`는 `^[A-Z_]` 패턴은 무시 (대문자 시작 변수/상수는 미사용 허용).
+- 200줄을 넘는 컴포넌트는 분리.
+- `console.log` 남기지 않기.
+
+### Privacy
+
+리뷰/후기 섹션은 **실명 사용 금지** — "새싹 멤버", "열혈 멤버", "고인물 멤버" 같은 닉네임을 사용하고 이모지를 아바타로.
 
 ---
 
 ## Tech Stack
 
-| Category | Technology | Notes |
-|----------|------------|-------|
-| Framework | **React 18** | Vite 기반 |
-| Bundler | **Vite** | v7+ |
-| Styling | **Tailwind CSS v4** | @tailwindcss/vite 플러그인 |
-| Animation | **Framer Motion** | Aceternity UI 스타일 |
-| Icons | **lucide-react** | 일관된 아이콘 |
-| Utilities | **clsx + tailwind-merge** | cn() 함수 |
-
----
-
-## Design System
-
-### Colors (Dark Theme)
-
-```css
-/* index.css에 정의됨 */
-
-/* 배경 */
---color-dark: #0a0a0f;           /* 메인 배경 */
---color-dark-card: #111118;      /* 카드 배경 */
---color-dark-elevated: #1a1a24;  /* 강조 배경 */
-
-/* 텍스트 */
---color-text-primary: #ffffff;    /* 주요 텍스트 */
---color-text-secondary: #a3a3a3;  /* 보조 텍스트 */
---color-text-muted: #737373;      /* 비활성 텍스트 */
-
-/* 브랜드 (Neon Orange) */
---color-neon: #FF6B00;            /* 메인 액센트 */
---color-neon-light: #FFB366;      /* 밝은 액센트 */
-```
-
-### Typography
-
-| 용도 | 클래스 | 예시 |
-|------|--------|------|
-| 히어로 제목 | `text-4xl sm:text-5xl md:text-6xl font-bold` | 메인 헤드라인 |
-| 섹션 제목 | `text-3xl sm:text-4xl font-bold` | 섹션 헤더 |
-| 본문 | `text-base text-text-secondary` | 설명 텍스트 |
-| 캡션 | `text-sm text-text-muted` | 보조 정보 |
-
-### Spacing
-
-모든 섹션: `py-24 sm:py-32` (일관된 수직 여백)
-
-```
-py-2  (8px)   - 요소 내부
-py-4  (16px)  - 요소 간
-py-6  (24px)  - 그룹 간
-py-12 (48px)  - 섹션 내 구분
-py-24 (96px)  - 섹션 간
-```
-
----
-
-## Component Structure
-
-```
-src/
-├── components/
-│   ├── ui/              # 재사용 UI 컴포넌트 (Aceternity 스타일)
-│   │   ├── SparklesCore.jsx
-│   │   ├── TextGenerateEffect.jsx
-│   │   ├── MovingBorder.jsx
-│   │   ├── WobbleCard.jsx
-│   │   ├── InfiniteMovingCards.jsx
-│   │   ├── Accordion.jsx
-│   │   └── BentoGrid.jsx
-│   │
-│   ├── Hero.jsx          # 히어로 섹션
-│   ├── VibeCheck.jsx     # 멤버 리뷰 (소셜 프루프)
-│   ├── OurStory.jsx      # 숫자 통계
-│   ├── RecruitmentRoles.jsx  # 모집 역할
-│   ├── LeadersLetter.jsx # 팀장 메시지
-│   ├── Benefits.jsx      # 혜택
-│   ├── FAQ.jsx           # 자주 묻는 질문
-│   ├── CountdownTimer.jsx
-│   └── StickyBottomBar.jsx
-│
-├── lib/
-│   └── utils.js          # cn() 유틸리티
-│
-└── index.css             # Tailwind + 커스텀 스타일
-```
-
----
-
-## Animation Patterns (Framer Motion)
-
-### 스크롤 애니메이션
-
-```jsx
-const isInView = useInView(ref, { once: true, margin: '-100px' })
-
-<motion.div
-  initial={{ opacity: 0, y: 20 }}
-  animate={isInView ? { opacity: 1, y: 0 } : {}}
-  transition={{ duration: 0.6 }}
->
-```
-
-### 호버 효과
-
-```jsx
-<motion.div
-  whileHover={{ scale: 1.02 }}
-  whileTap={{ scale: 0.98 }}
->
-```
-
-### Stagger (순차 등장)
-
-```jsx
-transition={{ duration: 0.5, delay: index * 0.1 }}
-```
-
----
-
-## Code Conventions
-
-### 파일 네이밍
-
-| 유형 | 규칙 | 예시 |
-|------|------|------|
-| 컴포넌트 | PascalCase | `RecruitmentRoles.jsx` |
-| 유틸리티 | camelCase | `utils.js` |
-| UI 컴포넌트 | PascalCase | `WobbleCard.jsx` |
-
-### 필수 규칙
-
-```
-✅ 모바일 우선 (360px 기준)
-✅ Tailwind 클래스 사용 (인라인 스타일 금지)
-✅ framer-motion으로 애니메이션
-✅ 한글 UI 텍스트, 영어 코드/주석
-
-❌ console.log 남기지 않기
-❌ 하드코딩된 URL (상수로 분리)
-❌ 200줄 초과 컴포넌트 (분리 필요)
-```
-
----
-
-## Key Constants
-
-```javascript
-// StickyBottomBar.jsx
-const TARGET_DATE = new Date('2026-01-25T23:59:59+09:00').getTime()
-const GOOGLE_FORM_URL = 'https://forms.gle/WdTMC4QseoCPmP288'
-```
-
----
-
-## Privacy Rules
-
-리뷰/후기 섹션에서:
-- 실명 사용 금지 → "새싹 멤버", "열혈 멤버", "고인물 멤버" 등 사용
-- 이모지를 아바타로 사용
-
----
-
-## Build Checklist
-
-작업 완료 시:
-
-```bash
-npm run build    # 빌드 성공 확인
-```
-
-- [ ] 빌드 에러 없음
-- [ ] 모바일 (360px) 확인
-- [ ] 모든 CTA 버튼 링크 확인
-- [ ] 타이머/날짜 정확성 확인
-
----
-
-## Section Order
-
-```
-1. Hero (풀스크린)
-2. VibeCheck (멤버 리뷰)
-3. OurStory (숫자 통계)
-4. RecruitmentRoles (역할 소개)
-5. LeadersLetter (팀장 메시지)
-6. Benefits (혜택)
-7. FAQ (자주 묻는 질문)
-8. StickyBottomBar (하단 CTA)
-```
+- React **19** + Vite 7 (`@vitejs/plugin-react`)
+- Tailwind CSS **v4** (`@tailwindcss/vite` — config-less, `@theme` in CSS)
+- Framer Motion 12, lucide-react, clsx + tailwind-merge
+- ESLint 9 (flat config, `eslint.config.js`)
